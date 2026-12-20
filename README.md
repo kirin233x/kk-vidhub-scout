@@ -51,9 +51,7 @@ EMBY_PORT=13016
 
 ## 从 GitHub 镜像安装
 
-正式应用镜像位于 `ghcr.io/kirin233x/kk-vidhub-scout` 和 `ghcr.io/kirin233x/kk-vidhub-scout-proxy`。只有 Actions 成功发布两张镜像后，才能用对应版本安装。私有包需要先登录 GHCR，并拥有读取权限。
-
-在仓库根目录运行以下命令可使用当前提交对应的两个镜像。此方式不会把本机未提交的更改混入正式版本。
+巡影和播放代理的公开镜像支持 Linux 的 amd64 和 arm64。请等待 [发布流程](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml) 全部成功。在已克隆的仓库根目录执行以下命令，两个镜像会使用同一个完整提交号。升级前先备份数据，在干净的 main 分支执行 `git pull --ff-only`，再执行同一组命令。
 
 ```sh
 rev=$(git rev-parse HEAD)
@@ -64,7 +62,7 @@ docker compose pull --policy always web emby-proxy postgres pansou
 docker compose up -d --no-build --pull never --wait
 ```
 
-长期使用镜像安装时请把上述三个变量的实际值保存在本机 `.env` 中。升级时同时修改两个标签，保留原项目名和数据卷。登录凭据、数据库和本地媒体配置只保存在使用者自己的服务器上。
+发布流程会核对两张镜像的摘要和两个架构的版本号，再更新两个 `latest` 标签。两个标签会依次更新。需要精确锁定版本时，可将发布摘要中的两个 `镜像名@sha256:…` 分别作为 `SCOUT_IMAGE` 和 `PROXY_IMAGE`。长期使用镜像安装时，请将两个镜像名及 `KK_IMAGE_POLICY=never` 保存在本机 `.env` 中。升级时同时修改两个标签，保留原项目名和数据卷。登录凭据、数据库和本地媒体配置只保存在使用者自己的服务器上。
 
 ## 日常使用
 

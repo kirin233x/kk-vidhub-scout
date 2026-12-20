@@ -31,6 +31,7 @@ jobs:
           unzip -q outputs/KK-VidHub-Scout-Docker.zip -d "$RUNNER_TEMP/release"
           (cd "$RUNNER_TEMP/release/kk-vidhub-scout" && docker compose config --quiet)
           node --check emby-proxy/server.cjs
+          bash -n scripts/promote-release.sh
       - name: Test server workspaces
         run: |
           npm ci --workspace apps/web --workspace packages/workflow --include-workspace-root --no-fund --no-audit
@@ -40,6 +41,8 @@ jobs:
 
   build-web:
     needs: verify
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,11 +57,12 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=sha,prefix=sha-,format=long
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -72,6 +76,8 @@ jobs:
 
   build-proxy:
     needs: verify
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,11 +92,12 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}-proxy
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=sha,prefix=sha-,format=long
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: ./emby-proxy
           platforms: linux/amd64,linux/arm64
@@ -101,3 +108,24 @@ jobs:
             GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=proxy
           cache-to: type=gha,scope=proxy,mode=max
+
+  publish-pair:
+    if: github.ref == 'refs/heads/main'
+    needs: [build-web, build-proxy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify both platforms before moving the two latest tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WEB_DIGEST: ${{ needs.build-web.outputs.digest }}
+          PROXY_DIGEST: ${{ needs.build-proxy.outputs.digest }}
+        run: bash scripts/promote-release.sh --publish

@@ -24,3 +24,18 @@ Keep the same Compose project name across upgrades. Back up the `pgdata` and `me
 For existing named volumes left by a root-based image, back up the volume first. If the new web process cannot write to `/app/data`, run `docker compose exec --user root web chown -Rh --from=0:0 node:node /app/data` once. Fresh installations need no permission changes.
 
 Based on [Mediary Scout](https://github.com/fancydirty/mediary-scout) and [PanSou](https://github.com/fish2018/pansou). See [LICENSE](LICENSE).
+
+## Published images
+
+The [release workflow](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml) checks the web and proxy digests and revision labels on Linux amd64 and arm64 before moving their `latest` tags. The tags move sequentially. For a matched pair, wait for a successful workflow and run these commands in the corresponding Git checkout.
+
+```sh
+rev=$(git rev-parse HEAD)
+export SCOUT_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout:sha-$rev
+export PROXY_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout-proxy:sha-$rev
+export KK_IMAGE_POLICY=never
+docker compose pull --policy always web emby-proxy postgres pansou
+docker compose up -d --no-build --pull never --wait
+```
+
+To pin exact builds, use both image references from the workflow summary in the form `image@sha256:…`. Save the resolved image names and `KK_IMAGE_POLICY=never` in the host's private `.env`. Back up the data before updating both images together.
