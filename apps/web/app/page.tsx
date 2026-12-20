@@ -27,8 +27,7 @@ import {
   getWorkflowRepository,
 } from "../lib/workflow-runtime";
 import { isDemoMode } from "../lib/demo-mode";
-import { DEFAULT_ACCOUNT_ID } from "@media-track/workflow";
-import { driveStatus, SETUP_STATUS_KEY } from "../lib/setup-state";
+import { setupLifecycle } from "../lib/setup-state";
 import { resolveConnectNoticeConditions } from "../lib/connect-notice-server";
 import { shouldShowConnectNotice } from "../lib/connect-notice";
 import { showHref } from "@media-track/workflow";
@@ -91,20 +90,9 @@ async function HomeSurface({
   const params = (await searchParams) ?? {};
   let resumeSetup = false;
   if (!isDemoMode() && !storageId) {
-    const repo = getWorkflowRepository();
-    const status = await repo.getSetting(SETUP_STATUS_KEY);
-    if (status === "pending" || !status) {
-      const owner = await repo.getAccountById(DEFAULT_ACCOUNT_ID);
-      if (!owner?.passwordHash && !status && !(await repo.listConnectedStorages(DEFAULT_ACCOUNT_ID)).length) {
-        redirect("/setup");
-      }
-      if (status === "pending" && driveStatus(await repo.listConnectedStorages(DEFAULT_ACCOUNT_ID)) !== "ready") {
-        redirect("/setup");
-      }
-    }
-    if (status === "skipped" || status === "1") {
-      resumeSetup = driveStatus(await repo.listConnectedStorages(DEFAULT_ACCOUNT_ID)) !== "ready";
-    }
+    const { fresh, pending, ready } = await setupLifecycle();
+    if (fresh || (pending && !ready)) redirect("/setup");
+    resumeSetup = !ready;
   }
   const query = stringParam(params.q);
   const activeTab = stringParam(params.tab) === "library" ? "library" : "search";
@@ -131,7 +119,7 @@ async function HomeSurface({
       <main className="main product-main">
         <ProgressLink key={storageId ?? "all"} storageId={storageId} />
         {resumeSetup ? (
-          <p role="status">115 尚未就绪，VidHub 暂时无法在线找片或查看获取进度。<Link href="/setup" style={{ color: "var(--accent)", textDecoration: "underline" }}>继续配置</Link></p>
+          <p role="status">115 尚未就绪，VidHub 暂时无法在线找片或查看获取进度。<Link href="/settings" style={{ color: "var(--accent)", textDecoration: "underline" }}>前往网盘设置</Link></p>
         ) : null}
         {showConnectNotice ? (
           <ConnectNoticeBanner hasTunnelToken={connectConditions.hasTunnelToken} />

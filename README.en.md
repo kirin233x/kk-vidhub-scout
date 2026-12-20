@@ -12,7 +12,7 @@ docker compose ps
 ```
 
 1. Open [setup](http://127.0.0.1:13015/setup) on the host. Create a username and password and enter your model key. The admin page uses the same password.
-2. Scan the QR code with the 115 app. Choose a login type that is unused on your other devices. You can resume setup from the homepage.
+2. Scan the QR code with the 115 app. Choose a login type that is unused on your other devices. If you skip this step, connect the drive later in Settings. The first-run wizard cannot overwrite saved credentials or model settings.
 3. On a trusted LAN, add an Emby server in VidHub or Infuse using HTTP, the Docker host's LAN IP and port `13016`. Use your setup credentials or the dedicated player token from settings.
 
 The admin endpoint binds to loopback. On a NAS, forward it via SSH using `ssh -N -L 13015:127.0.0.1:13015 user@nas`. The player endpoint listens on all IPv4 interfaces by default. Restrict it with a firewall or set `EMBY_BIND` to the desired host interface. Set `EMBY_HOST` to show its address in the wizard. Copy `.env.example` to `.env` only if you need overrides. Keep HTTP endpoints off the public internet.

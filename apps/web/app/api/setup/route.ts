@@ -29,34 +29,50 @@ const reply = (data: object, status = 200) => NextResponse.json(data, {
 });
 const fail = (error: string, status = 400) => reply({ error }, status);
 
-async function authorize(request: NextRequest) {
+const closed = () => fail("首次配置已保存，请在设置中管理账号、模型和网盘。", 409);
+
+async function checkOrigin(request: NextRequest) {
   await connection();
   if (isDemoMode() || !isManagementRequest(request, request.method !== "GET")) {
     return fail("请从本机或可信局域网的管理页面操作。", 403);
   }
+}
+
+async function authorize(request: NextRequest) {
   const access = await setupAccess(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+  if (access === "closed") return closed();
   return access === "login" ? fail("请先使用管理员密码登录。", 401) : access;
 }
 
 export async function GET(request: NextRequest) {
+  const denied = await checkOrigin(request);
+  if (denied) return denied;
   const access = await authorize(request);
   if (typeof access !== "string") return access;
+  if (access === "finish") return closed();
   const state = await readSetupState();
   if (access === "new" && state.passwordSet) return fail("请重新登录。", 401);
   return reply(state);
 }
 
 export async function POST(request: NextRequest) {
-  const access = await authorize(request);
-  if (typeof access !== "string") return access;
+  const denied = await checkOrigin(request);
+  if (denied) return denied;
   if (Number(request.headers.get("content-length")) > 16384) return fail("配置内容过长。", 413);
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail("无效的请求参数。");
 
+  // Check after reading the body so an old tab or slow upload cannot use a stale decision.
+  const access = await authorize(request);
+  if (typeof access !== "string") return access;
+  const action = body.finish === true || body.skip === true;
+  if (action && (Object.keys(body).length !== 1 || access === "new")) return closed();
+  if (access === "finish" && body.finish !== true) return closed();
+  if (!action && access !== "new") return closed();
   const repo = getWorkflowRepository();
   const current = await readSetupState();
   if (access === "new" && current.passwordSet) return fail("管理员已创建，请重新登录。", 401);
-  if (body.skip === true || body.finish === true) {
+  if (action) {
     if (!current.configured) return fail("请先完成账号和模型配置。", 409);
     if (body.skip === true && !current.hasDrive) {
       await repo.setSetting(SETUP_STATUS_KEY, "skipped");
@@ -80,12 +96,8 @@ export async function POST(request: NextRequest) {
   const field = (name: string) => typeof body[name] === "string" ? body[name] : "";
   const username = field("username").trim();
   const password = field("password");
-  if (!current.passwordSet) {
-    if (username.length < 2 || username.length > 32) return fail("Emby 用户名需为 2–32 位。");
-    if (password.length < 6 || password.length > 256 || !password.trim()) return fail("密码需为 6–256 位，不能全为空格。");
-  } else if (password || (username && username !== current.username)) {
-    return fail("账号已创建，如需改密请进入设置。");
-  }
+  if (username.length < 2 || username.length > 32) return fail("Emby 用户名需为 2–32 位。");
+  if (password.length < 6 || password.length > 256 || !password.trim()) return fail("密码需为 6–256 位，不能全为空格。");
 
   const apiKey = sanitizeLlmApiKey(field("deepseekApiKey"));
   const baseUrl = modelEndpoint(field("llmBaseUrl").trim() || current.llmBaseUrl);
@@ -95,12 +107,9 @@ export async function POST(request: NextRequest) {
   if (!apiKey && !current.hasLlmKey) return fail("请填写模型 API Key。");
   if (!apiKey && baseUrl !== current.llmBaseUrl) return fail("更换接口地址时，请填写新接口的 API Key。");
 
-  let signedCookie: string | undefined;
-  if (!current.passwordSet) {
-    const registered = await registerAccount(username, password, true);
-    if (!registered.ok) return fail(registered.error);
-    signedCookie = registered.signedCookie;
-  }
+  const registered = await registerAccount(username, password, true);
+  if (!registered.ok) return fail(registered.error);
+  const { signedCookie } = registered;
 
   await repo.setSetting(SETUP_STATUS_KEY, "pending");
   if (apiKey) await repo.setAccountSetting(DEFAULT_ACCOUNT_ID, LLM_API_KEY_SETTING_KEY, apiKey);

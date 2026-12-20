@@ -134,7 +134,6 @@ export function SetupPortal({ initial }: { initial: InitialSetupState }) {
                 {pending ? <><LoaderCircle size={16} className="spin" aria-hidden />正在检查…</> : "检查连接并继续"}
               </button>
               <div className={styles.actions}>
-                <button type="button" disabled={pending} onClick={() => navigate(1)}>上一步</button>
                 <button type="button" disabled={pending} onClick={() => void submit({ skip: true })}>稍后连接</button>
               </div>
             </div>
@@ -165,8 +164,7 @@ export function SetupPortal({ initial }: { initial: InitialSetupState }) {
               </details>
               <a className={styles.primary} href="/">进入巡影 <ArrowRight size={17} aria-hidden /></a>
               <div className={styles.actions}>
-                <button type="button" onClick={() => navigate(1)}>模型配置</button>
-                <a href="/settings">网盘设置</a>
+                <a href="/settings">模型和网盘设置</a>
               </div>
             </div>
           )}

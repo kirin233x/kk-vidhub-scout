@@ -18,6 +18,12 @@ async function SetupPageLoader() {
   if (isDemoMode()) redirect("/");
   if (isRemoteRequest(await headers())) return <main>请直接访问本机管理地址进行配置。</main>;
   const session = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (await setupAccess(session) === "login") redirect("/login");
-  return <SetupPortal initial={await readSetupState()} />;
+  const access = await setupAccess(session);
+  if (access === "login") redirect("/login");
+  if (access === "closed" || access === "finish") redirect("/");
+  const initial = await readSetupState();
+  if (initial.passwordSet !== (access === "drive") || (access === "drive" && !initial.configured)) {
+    redirect("/settings");
+  }
+  return <SetupPortal initial={initial} />;
 }

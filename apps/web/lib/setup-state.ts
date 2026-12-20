@@ -8,6 +8,9 @@ import {
 import {
   getAccountScopedSettings,
   getLlmConfig,
+  LLM_API_KEY_SETTING_KEY,
+  LLM_BASE_URL_SETTING_KEY,
+  LLM_MODEL_ID_SETTING_KEY,
   getWorkflowRepository,
   resolveSessionAccountId,
 } from "./workflow-runtime";
@@ -39,10 +42,40 @@ export function driveStatus(drives: ConnectedStorage[]) {
   return candidates.length ? "reauthorize" : "missing";
 }
 
+// Only a pristine installation may accept credentials. Older installations
+// can have a real library and model without a password or a wizard marker.
+// Losing a drive or clearing a password must not reopen completed setup.
+export async function setupLifecycle() {
+  const repo = getWorkflowRepository();
+  const [owner, status, drives] = await Promise.all([
+    repo.getAccountById(DEFAULT_ACCOUNT_ID),
+    repo.getSetting(SETUP_STATUS_KEY),
+    repo.listConnectedStorages(DEFAULT_ACCOUNT_ID),
+  ]);
+  const passwordSet = Boolean(owner?.passwordHash);
+  const ready = driveStatus(drives) === "ready";
+  const pending = status === "pending" && passwordSet;
+  let fresh = status === null && !passwordSet && !drives.length;
+  if (fresh) {
+    const settings = getAccountScopedSettings(DEFAULT_ACCOUNT_ID, repo);
+    const saved = await Promise.all([
+      settings.getSetting(LLM_API_KEY_SETTING_KEY),
+      settings.getSetting(LLM_BASE_URL_SETTING_KEY),
+      settings.getSetting(LLM_MODEL_ID_SETTING_KEY),
+      isVirtualEmbyEnabled(repo),
+    ]);
+    fresh = !saved.some(Boolean);
+  }
+  return { fresh, pending, ready, passwordSet };
+}
+
 export async function setupAccess(cookie?: string) {
-  const owner = await getWorkflowRepository().getAccountById(DEFAULT_ACCOUNT_ID);
-  if (!owner?.passwordHash) return "new";
-  return cookie && await resolveSessionAccountId(cookie) === DEFAULT_ACCOUNT_ID ? "owner" : "login";
+  const { fresh, pending, ready, passwordSet } = await setupLifecycle();
+  if (fresh) return "new";
+  if ((passwordSet || process.env.SCOUT_REQUIRE_LOGIN === "1") &&
+      (!cookie || await resolveSessionAccountId(cookie) !== DEFAULT_ACCOUNT_ID)) return "login";
+  if (!pending) return "closed";
+  return ready ? "finish" : "drive";
 }
 
 export async function readSetupState() {

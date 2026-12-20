@@ -1,3 +1,4 @@
+import { setupLifecycle } from "../../../../lib/setup-state";
 import { connection, NextResponse, type NextRequest } from "next/server";
 import {
   isMultiUserEnabled,
@@ -26,15 +27,16 @@ export async function GET(request: NextRequest) {
   await connection();
   const remote = isRemoteRequest(request.headers);
   if (!isMultiUserEnabled()) {
+    const passwordSet = (await hasLoginPassword()) !== false;
     return NextResponse.json({
       needsClaim: false,
       hasExistingLibrary: false,
       singleUser: true,
-      setupWizard: process.env.SCOUT_REQUIRE_LOGIN === "1",
+      setupWizard: process.env.SCOUT_REQUIRE_LOGIN === "1" && (passwordSet || (await setupLifecycle()).fresh),
       // "unknown"（DB 读不出来）按**已设密码**上报：服务端远程读路径此时是
       // fail-closed 的，若这里报「无需登录」，用户会被引到一条走不通的路。
       // 宁可显示登录框（顶多多输一次密码），也不要误导。
-      passwordSet: (await hasLoginPassword()) !== false,
+      passwordSet,
       remote,
     });
   }
