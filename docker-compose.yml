@@ -1,0 +1,117 @@
+# KK VidHub Scout — 一键自部署栈
+#   1. docker compose up -d --wait
+#   2. 浏览器打开 http://127.0.0.1:13015 完成 3 步首次配置（Emby 账密 + DeepSeek Key + 115 扫码）
+#   3. VidHub / Infuse 添加 Emby 服务器：http://<宿主机局域网IP>:13016
+
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: ${DOCKER_MIRROR:+${DOCKER_MIRROR}/library/}postgres:16-alpine
+    environment:
+      POSTGRES_DB: mediatrack
+      POSTGRES_USER: mediatrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mediatrack}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mediatrack -d mediatrack"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *default-logging
+    restart: unless-stopped
+
+  pansou:
+    image: ${PANSOU_IMAGE:-ghcr.io/fish2018/pansou-web:latest}
+    env_file:
+      - deploy/pansou.channels.env
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,pansou,postgres,web,emby-proxy}
+      http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
+      https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
+      no_proxy: ${no_proxy:-${NO_PROXY:-localhost,127.0.0.1,pansou,postgres,web,emby-proxy}}
+    logging: *default-logging
+    restart: unless-stopped
+
+  web:
+    image: ${SCOUT_IMAGE:-kk-vidhub-scout:local}
+    pull_policy: ${KK_IMAGE_POLICY:-build}
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+        MEDIA_TRACK_ALLOWED_ORIGINS: ${MEDIA_TRACK_ALLOWED_ORIGINS:-}
+        DOCKER_MIRROR: ${DOCKER_MIRROR:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pansou:
+        condition: service_started
+    environment:
+      MEDIA_TRACK_POSTGRES_URL: postgres://mediatrack@postgres:5432/mediatrack
+      PGPASSWORD: ${POSTGRES_PASSWORD:-mediatrack}
+      PANSOU_BASE_URL: http://pansou
+      MEDIA_TRACK_SEARCH_PROVIDER: tmdb
+      MEDIA_TRACK_WORKFLOW_ADAPTER: pansou
+      MEDIA_TRACK_STORAGE_ADAPTER: "115"
+      MEDIA_TRACK_AGENT_ADAPTER: vercel-ai
+      MEDIA_TRACK_DEMO_SEED: "0"
+      MEDIA_TRACK_DATA_DIR: /app/data
+      SCOUT_REQUIRE_LOGIN: "1"
+      EMBY_HOST: ${EMBY_HOST:-}
+      EMBY_BIND: ${EMBY_BIND:-0.0.0.0}
+      EMBY_PORT: ${EMBY_PORT:-13016}
+      EMBY_EXPANDED_SEARCH: ${EMBY_EXPANDED_SEARCH:-0}
+      EMBY_DETAIL115: ${EMBY_DETAIL115:-0}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,pansou,postgres,web,emby-proxy}
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      # 管理页默认只允许本机访问。NAS 可用 SSH 转发，或指定可信局域网地址。
+      - "${WEB_BIND:-127.0.0.1:13015}:3000"
+    volumes:
+      - mediary-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e 'fetch(\"http://127.0.0.1:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+    logging: *default-logging
+    restart: unless-stopped
+
+  emby-proxy:
+    image: ${PROXY_IMAGE:-kk-vidhub-scout-proxy:local}
+    pull_policy: ${KK_IMAGE_POLICY:-build}
+    build:
+      context: ./emby-proxy
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+        DOCKER_MIRROR: ${DOCKER_MIRROR:-}
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      PORT: "13016"
+      UPSTREAM_HOST: web
+      UPSTREAM_PORT: "3000"
+    ports:
+      # Emby 接口对局域网开放（供手机 / Apple TV / Mac 的 VidHub、Infuse 连接）
+      - "${EMBY_BIND:-0.0.0.0}:${EMBY_PORT:-13016}:13016"
+    logging: *default-logging
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  mediary-data:
