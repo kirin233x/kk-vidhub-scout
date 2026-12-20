@@ -43,36 +43,31 @@ KK VidHub Scout 是 [巡影 Mediary Scout](https://github.com/fancydirty/mediary
 
 ## 快速开始
 
-准备一台运行 Docker 的电脑或 NAS、新版 Docker Compose、自己的 115 账号和 OpenAI 兼容模型的 API Key。模型调用和网盘服务可能产生费用。请仅访问有权使用的资源。
-
-| 你拿到的是 | 启动方法 |
-| --- | --- |
-| GitHub 仓库 | 按下方步骤拉取同一版本的两张公开镜像，支持 `linux/amd64` 和 `linux/arm64` |
-| 含 `images.tar` 的离线包 | 按包内《离线安装》导入镜像，保留 `docker-compose.override.yml` |
-| 源码压缩包 | 解压后在含 `docker-compose.yml` 的目录执行 `docker compose up -d --wait`，首次构建需要联网下载依赖 |
+准备好 Docker（含 Compose 2.24 或更高版本）、115 账号和兼容 OpenAI 的模型 API Key。支持 Intel、AMD 和 Apple 芯片的电脑及 ARM64 NAS。模型调用和网盘服务可能产生费用，请仅访问有权使用的资源。
 
 ### 从 GitHub 镜像安装
 
-先确认 [main 的发布流程](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml)已成功。以下命令适用于 macOS、Linux 或 WSL 的终端。升级已有部署时，请直接进入原仓库目录，从 `rev=` 这行开始执行。
+1. **下载** [compose.yaml](https://raw.githubusercontent.com/kirin233x/kk-vidhub-scout/main/deploy/compose.yaml) 到一个新建的 `kk-vidhub-scout` 文件夹。若浏览器直接显示内容，右键链接选择「链接另存为」，保留文件名。
+2. **启动** Docker，在这个文件夹打开终端，运行下面这一行。首次启动会自动下载镜像。
 
-```sh
-git clone https://github.com/kirin233x/kk-vidhub-scout.git
-cd kk-vidhub-scout
+   ```sh
+   docker compose up -d --wait
+   ```
 
-rev=$(git rev-parse HEAD)
-export SCOUT_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout:sha-$rev
-export PROXY_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout-proxy:sha-$rev
-export KK_IMAGE_POLICY=never
-docker compose pull --policy always web emby-proxy postgres pansou
-docker compose up -d --no-build --pull never --wait
-docker compose ps
-```
+3. **打开[巡影配置向导](http://127.0.0.1:13015/setup)**。如果装在 NAS 上，先按 [NAS 说明](#部署到-nas)连接管理页。
 
-`export` 仅对当前终端有效。长期部署请把两个完整镜像名和 `KK_IMAGE_POLICY=never` 写入自己的 `.env`，保留已有设置。要固定到具体构建，可用发布摘要里的两个 `镜像名@sha256:…`。
+<details>
+<summary>已有安装、离线包或源码包怎么用？</summary>
+
+- **已安装**　进入[设置](http://127.0.0.1:13015/settings)修改配置。升级请保留原目录和数据卷，参见[更新说明](#数据更新与分享)。
+- **离线包**　按包内《离线安装》操作，保留 `docker-compose.override.yml`。搜索、转存和播放仍需联网。
+- **源码包**　在含 `docker-compose.yml` 的目录执行 `docker compose up -d --wait`，首次启动会联网编译。
+
+</details>
 
 ### 连接 VidHub
 
-1. 在宿主机打开[首次配置](http://127.0.0.1:13015/setup)，创建播放账号并填写模型配置。管理页使用同一个密码。NAS 用户可先用 [SSH 转发](#部署到-nas)。
+1. 在向导里创建播放账号并填写模型配置。管理页使用同一个密码。
 2. 用 115 手机客户端扫码。选择其他设备没有在用的登录类型，以免原授权失效。也可以稍后在[设置](http://127.0.0.1:13015/settings)绑定。建议在设置中测试模型连接并核对网盘目录。
 3. 在同一局域网的 VidHub 添加 Emby 服务器。选 HTTP，填写电脑或 NAS 的局域网 IP 和端口 `13016`，路径留空。例如宿主机是 `192.168.1.20`，就填 `http://192.168.1.20:13016`。使用第一步的用户名和密码，或把[虚拟 Emby 设置](http://127.0.0.1:13015/settings#virtual-emby)里的专用访问令牌作为密码。
 4. 刷新服务器首页。连接 115 后，确认能看到「已入库」和「获取进度」，再搜一部熟悉的片子核对类型和年份。验证播放时，优先用自己已经入库的文件。
@@ -83,19 +78,17 @@ docker compose ps
 
 默认 [Compose](docker-compose.yml) 启动四个服务。`web` 同时运行管理页面、虚拟 Emby 和后台任务。`emby-proxy` 只转发允许的 Emby 路由，`postgres` 保存业务状态，`pansou` 负责本地资源检索。无需额外部署 AI 聊天机器人或独立的任务进程。
 
-```mermaid
-flowchart TB
-    browser["管理浏览器"] -->|"本机 13015"| web
-    player["VidHub / Infuse"] -->|"局域网 13016"| proxy
-    subgraph host["Docker Compose"]
-        proxy["emby-proxy<br/>播放器路由检查"] -->|"Emby API"| web["web<br/>管理页 · Emby · 任务"]
-        web --> db[("postgres<br/>片库 · 进度 · 设置")]
-        web --> pan["pansou<br/>本地搜索"]
-    end
-    web -->|"片名与年份"| tmdb["TMDB"]
-    web -->|"检索与选源"| ext["外部搜索与模型"]
-    web -->|"转存与核验"| drive["115 网盘"]
-    player -.->|"直链播放"| drive
+```text
+管理浏览器 ── 本机 13015 ──────────────────┐
+VidHub ──── 局域网 13016 ── emby-proxy ───┤
+                                         ▼
+                                        web ── postgres  片库、进度和设置
+                                         ├── TMDB       片名、年份和海报
+                                         ├── pansou     本地检索
+                                         ├── 外部搜索与模型  补充候选、选源
+                                         └── 115 网盘   转存和文件核验
+
+直链播放时    VidHub ────────────────────────▶ 115 网盘
 ```
 
 **搜索阶段**　播放器查询先读已有片库。符合条件的站主搜索会并行查询 TMDB 的综合、电影、剧集接口，按类型和 TMDB ID 去重，再按片名匹配程度排序。带年份时会按年份筛选。分页有时间和数量限制，某个接口超时仍可使用其他接口的结果。
@@ -190,7 +183,7 @@ docker compose stop
 docker compose start
 ```
 
-[发布流程](https://github.com/kirin233x/kk-vidhub-scout/blob/main/.github/workflows/docker.yml)先运行测试，再构建 Web 和代理镜像。[发布脚本](https://github.com/kirin233x/kk-vidhub-scout/blob/main/scripts/promote-release.sh)核对两种架构的版本号和镜像摘要，再依次更新 `latest`。标准 Compose 部署不会自行切换版本。使用 GitHub 镜像时，备份后运行 `git pull --ff-only`，按[镜像安装](#从-github-镜像安装)步骤更新两张镜像和 `.env` 中的版本。
+[发布流程](https://github.com/kirin233x/kk-vidhub-scout/blob/main/.github/workflows/docker.yml)先运行测试，再构建 Web 和代理镜像。[发布脚本](https://github.com/kirin233x/kk-vidhub-scout/blob/main/scripts/promote-release.sh)核对两种架构的版本号和镜像摘要，再依次更新 `latest`。标准 Compose 部署不会自行切换版本。单文件安装请先备份，然后在原目录执行 `docker compose pull && docker compose up -d --pull never --wait`。若要固定版本，可在同目录的 `.env` 里把 `SCOUT_IMAGE` 和 `PROXY_IMAGE` 设为同次发布的完整镜像地址（含摘要）。旧版 Git 安装继续使用原 Compose 文件和项目名，更新这两个地址后再拉取并启动。
 
 升级前备份 `pgdata`、`mediary-data` 和本地配置，保留原目录名与 Compose 项目名。源码升级时以新包替换旧源码，保留自己的 `.env`，再执行 `docker compose up -d --build --wait`。镜像包升级按新包内的离线说明操作。避免使用 `docker compose down -v`，它会删除数据卷。
 

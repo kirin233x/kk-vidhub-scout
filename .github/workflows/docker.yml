@@ -27,6 +27,8 @@ jobs:
           cache: npm
       - name: Validate Docker release files
         run: |
+          python3 scripts/quick-compose.py --check
+          docker compose -f deploy/compose.yaml config --quiet
           python3 scripts/package-docker.py
           unzip -q outputs/KK-VidHub-Scout-Docker.zip -d "$RUNNER_TEMP/release"
           (cd "$RUNNER_TEMP/release/kk-vidhub-scout" && docker compose config --quiet)

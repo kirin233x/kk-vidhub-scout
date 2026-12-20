@@ -22,34 +22,31 @@ For a broader range of cloud providers or a desktop installer, check the [upstre
 
 ## Quick start
 
-You need Docker, a recent Compose plugin with `--wait` support, a 115 account and an API key for an OpenAI-compatible model. Third-party fees and storage quotas may apply. Use only content you are authorized to access.
+Have Docker with Compose 2.24 or later, a 115 account and an OpenAI-compatible model API key ready. Images support Linux amd64 and arm64. Third-party fees and quotas may apply. Only access content you are authorized to use.
 
 ### Published images
 
-Wait for the [release workflow](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml) to succeed for your revision. The public web and proxy images support Linux amd64 and arm64. Run these commands from a shell on macOS, Linux or WSL.
+1. Save [compose.yaml](https://raw.githubusercontent.com/kirin233x/kk-vidhub-scout/main/deploy/compose.yaml) in a new `kk-vidhub-scout` folder. If the link opens as text, use **Save link as** and keep the filename.
+2. Start Docker, open a terminal in that folder and run the following command. Docker downloads the images on first launch.
 
-```sh
-git clone https://github.com/kirin233x/kk-vidhub-scout.git
-cd kk-vidhub-scout
+   ```sh
+   docker compose up -d --wait
+   ```
 
-rev=$(git rev-parse HEAD)
-export SCOUT_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout:sha-$rev
-export PROXY_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout-proxy:sha-$rev
-export KK_IMAGE_POLICY=never
-docker compose pull --policy always web emby-proxy postgres pansou
-docker compose up -d --no-build --pull never --wait
-docker compose ps
-```
+3. Open [first-run setup](http://127.0.0.1:13015/setup) on the host. For a NAS, [forward the management port](#nas-and-network-settings) first.
 
-The exported variables last for the current shell. For persistent deployments save the resolved `SCOUT_IMAGE`, `PROXY_IMAGE` and `KK_IMAGE_POLICY=never` in your private `.env`. Use the two `image@sha256:…` references from the release summary to pin exact builds. The workflow checks both platform revisions and digests before moving the two `latest` tags sequentially.
+<details>
+<summary>Existing installs, offline packages and source builds</summary>
 
-**Source ZIP**   Extract the archive and run `docker compose up -d --wait` alongside `docker-compose.yml`. The build requires access to Docker Hub, GHCR and npm.
+- **Existing install**   Use [Settings](http://127.0.0.1:13015/settings) for changes. Keep the project directory and volumes when upgrading.
+- **Offline ZIP**   Keep `docker-compose.override.yml`, run `docker load -i images.tar` and then `docker compose up -d --no-build --pull never --wait`. Online services still require internet access.
+- **Source ZIP**   Run `docker compose up -d --wait` alongside `docker-compose.yml`. The first build needs internet access.
 
-**Offline ZIP**   Keep `docker-compose.override.yml`, run `docker load -i images.tar` and then `docker compose up -d --no-build --pull never --wait`. Search, model calls, cloud transfers and playback still need internet access.
+</details>
 
 ### Connect a player
 
-1. On the host open [first-run setup](http://127.0.0.1:13015/setup). Set a player username, password and model credentials. The same password signs you into the portal.
+1. In the wizard, set a player username, password and model credentials. The same password signs you into the portal.
 2. Scan the QR code with the 115 app. Choose a login type that is unused on other devices. If you skip this step, connect the drive later in [Settings](http://127.0.0.1:13015/settings). Verify your model connection and cloud folders there.
 3. Add an Emby server in VidHub or Infuse using HTTP, the host’s LAN address and port `13016`. Leave the path blank. Use the username and password from step 1 or the dedicated [player token](http://127.0.0.1:13015/settings#virtual-emby) as your password.
 4. Refresh the server home screen. After linking 115, look for the two progress libraries. Test playback with a file you already have.
@@ -64,19 +61,17 @@ Copy [.env.example](.env.example) to `.env` if you need overrides. `WEB_BIND` de
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    browser["Admin browser"] -->|"Local 13015"| web
-    player["VidHub / Infuse"] -->|"LAN 13016"| proxy
-    subgraph host["Docker Compose"]
-        proxy["emby-proxy<br/>Route filter"] -->|"Emby API"| web["web<br/>Portal · Emby · Worker"]
-        web --> db[("postgres<br/>Library and settings")]
-        web --> pan["pansou<br/>Local search"]
-    end
-    web -->|"Title and year"| tmdb["TMDB"]
-    web -->|"Selection"| ext["Search and AI services"]
-    web -->|"Save and verify"| drive["115 storage"]
-    player -.->|"Direct playback"| drive
+```text
+Browser ── localhost:13015 ────────────┐
+VidHub ── LAN:13016 ── emby-proxy ─────┤
+                                       ▼
+                                      web ── postgres  Library and settings
+                                       ├── TMDB        Titles and posters
+                                       ├── pansou      Local search
+                                       ├── Search and AI services
+                                       └── 115         Save and verify files
+
+Direct playback    VidHub ───────────────▶ 115 storage
 ```
 
 The four services in [Compose](docker-compose.yml) include the background worker inside `web`. PostgreSQL and PanSou have no published host ports by default.
@@ -128,7 +123,7 @@ npm test -- --maxWorkers=3
 
 Back up both volumes and your private configuration before upgrading. Keep the original directory and Compose project name. Never use `docker compose down -v` unless you mean to delete the volumes.
 
-For a registry install, run `git pull --ff-only` on a clean main branch, then repeat the [image commands](#published-images) starting at `rev=` and update your saved image references. For a source build, replace the source files, retain `.env` and run `docker compose up -d --build --wait`. For an offline install, load the new archive and its override file.
+For a single-file install, back up your data and run `docker compose pull && docker compose up -d --pull never --wait` in the original folder. To pin a release, set `SCOUT_IMAGE` and `PROXY_IMAGE` in `.env` to the full image references including digests from the same release. For older Git installs keep the original Compose file and project name and update both references before pulling. For a source build, replace the source files, retain `.env` and run `docker compose up -d --build --wait`. For an offline install, load the new archive and its override file.
 
 If an older root-owned volume prevents the web process from writing to `/app/data`, back up first and run `docker compose exec --user root web chown -Rh --from=0:0 node:node /app/data` once. New installations need no change.
 
