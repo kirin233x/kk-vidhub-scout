@@ -1,27 +1,153 @@
 # KK VidHub Scout
 
-在自己的电脑或 NAS 上运行巡影，用 VidHub、Infuse 连接内置的 Emby 服务。搜索结果里既有已入库的影片，也有待获取的片目。待获取的影片需要经过资源匹配、115 转存或离线下载、目录核验，入库后才能播放。
+**在 VidHub 里搜片。片库里还没有？点播放开始找资源，回到服务器首页即可查看进度。**
 
-[English guide](README.en.md) · [配置模板](.env.example) · [许可证](LICENSE)
+KK VidHub Scout 是 [巡影 Mediary Scout](https://github.com/fancydirty/mediary-scout) 面向 **VidHub + 115 网盘** 的自托管分支。它运行在你的电脑或 NAS 上，向播放器提供 Emby 兼容接口。无需另装 Emby Server、挂载网盘或生成 STRM 文件。
 
-## 首次安装
+[English](README.en.md) · [快速开始](#快速开始) · [与原版的区别](#与原版的区别) · [项目架构](#项目架构) · [数据与隐私](#数据与隐私) · [代码导航](#代码导航) · [构建记录](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml)
 
-准备 Docker 和支持 `docker compose up --wait` 的新版 Compose V2 或更高版本、自己的 115 账号和 OpenAI 兼容模型的 API Key。模型调用和网盘服务可能产生费用。只在可信网络内运行，避免将端口直接暴露到互联网。
+## 从搜到片名到真正能播
 
-解压后进入包含 `docker-compose.yml` 的目录，在终端运行以下命令。默认从随包源码构建应用和播放代理，无需登录应用作者的镜像仓库。首次安装需要联网下载基础镜像、PanSou 和 npm 依赖。
+项目的目标是让家人平时只用播放器。管理员负责首次配置，遇到授权失效、选错版本或找不到资源时，再打开巡影处理。
+
+比如你在 VidHub 搜索「交锋」。进入「影视服务器」，点服务器旁的「查看全部」，可以分别查看电影和电视剧。想找特定版本时，试试 `骇客交锋 (2015)`。**只搜索和浏览详情不会发起转存。**
+
+| 你看到了什么 | 巡影在做什么 | 下一步 |
+| --- | --- | --- |
+| 电影卡片上写着「待查找」 | 找到了片名、年份和海报，尚无可播放文件 | 核对版本后点播放，发起获取 |
+| 播放器在等待，或提示播放失败 | 巡影可能仍在找资源、尝试转存或等待 115 离线下载 | 返回服务器首页刷新「获取进度 · 电影」或「获取进度 · 剧集」 |
+| 「已入库」 | 巡影已在网盘中核验到文件 | 从「已入库」片库打开。如果上次播放已超时，再点一次播放 |
+| 「暂无片源」或「获取失败」 | 这次没有得到可用文件 | 到[获取进度](http://127.0.0.1:13015/activity)看检索记录和失败原因，或[手动转存](http://127.0.0.1:13015/save115) |
+
+**已有文件也能直接加入片库。** 把视频放进同一个 115 账号的下列目录。默认约每 10 分钟扫描一次，也可在[资源管理](http://127.0.0.1:13015/?tab=library&manage=1)立即扫描。识别成功后刷新 VidHub。重名影片请带年份，剧集请带季集号。
+
+```text
+影视库/
+├── 电影/骇客交锋 (2015).mkv
+└── 电视剧/剧名 (2024)/Season 01/S01E01.mkv
+```
+
+## 与原版的区别
+
+原版已经提供 AI 选源、网盘转存、落盘核验、追更和虚拟 Emby。本分支把**发现缺片、请求获取、跟踪结果**接进播放器，重点维护 115 的使用体验。下表以[本分支采用的上游版本 `478fa18`](https://github.com/fancydirty/mediary-scout/tree/478fa181820e6cd5719c5fc599db79c758accb69)为比较基准。
+
+| 场景 | 原版巡影 | KK VidHub Scout |
+| --- | --- | --- |
+| 在播放器里搜一部还没有的片 | 虚拟 Emby 搜索已有目录，另在巡影发起找片 | 站主连接 115 后，合并已有片库与 TMDB 电影、剧集、综合搜索结果，支持按年份筛选 |
+| 等待新片入库 | 在巡影查看获取任务，播放器浏览片库 | 播放缺片时提交任务，播放器多出电影和剧集两个进度库，搜索候选与已入库内容分开展示 |
+| 一个搜索源没找到资源 | 自建 PanSou 配合公共源回退 | 本地 115 搜索默认并行查询本地和公共 PanSou，可补搜 115 分享与磁力链接，按分享标识或磁力哈希去重 |
+| 手里已有视频 | 虚拟 Emby 根据巡影的追踪和文件记录组织片库 | 增加两个手动上传目录的定时识别，也可直接提交分享链接或磁力链接 |
+| 家庭局域网部署 | 默认通过 Web 服务端口提供管理页与虚拟 Emby | 播放器使用独立代理端口，管理页默认只在宿主机开放。首次向导完成后关闭，后续从设置页修改 |
+
+如果你更看重多网盘管理或桌面安装，建议同时看看[原版文档](https://github.com/fancydirty/mediary-scout)。本分支的在线搜片和按需获取以站主账号、已连接的 115 和支持 Emby 的播放器为前提。片源可用性、网盘额度和客户端对视频格式的支持都会影响播放。
+
+## 快速开始
+
+准备一台运行 Docker 的电脑或 NAS、新版 Docker Compose、自己的 115 账号和 OpenAI 兼容模型的 API Key。模型调用和网盘服务可能产生费用。请仅访问有权使用的资源。
+
+| 你拿到的是 | 启动方法 |
+| --- | --- |
+| GitHub 仓库 | 按下方步骤拉取同一版本的两张公开镜像，支持 `linux/amd64` 和 `linux/arm64` |
+| 含 `images.tar` 的离线包 | 按包内《离线安装》导入镜像，保留 `docker-compose.override.yml` |
+| 源码压缩包 | 解压后在含 `docker-compose.yml` 的目录执行 `docker compose up -d --wait`，首次构建需要联网下载依赖 |
+
+### 从 GitHub 镜像安装
+
+先确认 [main 的发布流程](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml)已成功。以下命令适用于 macOS、Linux 或 WSL 的终端。升级已有部署时，请直接进入原仓库目录，从 `rev=` 这行开始执行。
 
 ```sh
-docker compose up -d --wait
+git clone https://github.com/kirin233x/kk-vidhub-scout.git
+cd kk-vidhub-scout
+
+rev=$(git rev-parse HEAD)
+export SCOUT_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout:sha-$rev
+export PROXY_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout-proxy:sha-$rev
+export KK_IMAGE_POLICY=never
+docker compose pull --policy always web emby-proxy postgres pansou
+docker compose up -d --no-build --pull never --wait
 docker compose ps
 ```
 
-如果包里带有 `images.tar` 和 `docker-compose.override.yml`，请先按包内的《离线安装》导入镜像。两种安装方式都需要互联网才能搜索、访问 115 和播放云端文件。
+`export` 仅对当前终端有效。长期部署请把两个完整镜像名和 `KK_IMAGE_POLICY=never` 写入自己的 `.env`，保留已有设置。要固定到具体构建，可用发布摘要里的两个 `镜像名@sha256:…`。
 
-1. 打开本机 [首次配置](http://127.0.0.1:13015/setup)，设置 Emby 用户名、密码和自己的模型密钥。管理页使用相同密码，客户端也可使用设置页的独立播放令牌。
-2. 打开 115 手机客户端扫码。选择其他设备没有在用的登录类型，以免原授权失效。若选择稍后连接，之后可从[设置](http://127.0.0.1:13015/settings)绑定网盘。连接 115 前，VidHub 只显示已有片库，无法在线找片或查看进度。向导检查已保存的授权状态和目录，完成后仍建议实际测试模型和网盘。
-3. 在同一局域网的 VidHub 或 Infuse 选择添加 Emby 服务器。协议选 HTTP，地址填运行 Docker 的电脑或 NAS 的局域网 IP，端口默认 `13016`，路径留空。填写第一步设置的账号和密码。手机里的 `127.0.0.1` 指向手机自身。
+### 连接 VidHub
 
-首次向导只用于新安装。保存账号和模型后，只能继续连接或跳过 115。配置完成或跳过后，向导关闭。如需修改已有配置，请打开管理页的“设置”。旧版已有网盘或模型的实例即使未设管理密码，也会保留原配置。
+1. 在宿主机打开[首次配置](http://127.0.0.1:13015/setup)，创建播放账号并填写模型配置。管理页使用同一个密码。NAS 用户可先用 [SSH 转发](#部署到-nas)。
+2. 用 115 手机客户端扫码。选择其他设备没有在用的登录类型，以免原授权失效。也可以稍后在[设置](http://127.0.0.1:13015/settings)绑定。建议在设置中测试模型连接并核对网盘目录。
+3. 在同一局域网的 VidHub 添加 Emby 服务器。选 HTTP，填写电脑或 NAS 的局域网 IP 和端口 `13016`，路径留空。例如宿主机是 `192.168.1.20`，就填 `http://192.168.1.20:13016`。使用第一步的用户名和密码，或把[虚拟 Emby 设置](http://127.0.0.1:13015/settings#virtual-emby)里的专用访问令牌作为密码。
+4. 刷新服务器首页。连接 115 后，确认能看到「已入库」和「获取进度」，再搜一部熟悉的片子核对类型和年份。验证播放时，优先用自己已经入库的文件。
+
+`/setup` 只用于首次安装。账号和模型保存后，向导仅允许继续连接或跳过 115。完成或跳过后，旧表单和 `/api/setup` 都无法再次写入配置。已有网盘或模型的旧实例即使没有管理员密码，也不会被识别成新安装。
+
+## 项目架构
+
+默认 [Compose](docker-compose.yml) 启动四个服务。`web` 同时运行管理页面、虚拟 Emby 和后台任务。`emby-proxy` 只转发允许的 Emby 路由，`postgres` 保存业务状态，`pansou` 负责本地资源检索。无需额外部署 AI 聊天机器人或独立的任务进程。
+
+```mermaid
+flowchart TB
+    browser["管理浏览器"] -->|"本机 13015"| web
+    player["VidHub / Infuse"] -->|"局域网 13016"| proxy
+    subgraph host["Docker Compose"]
+        proxy["emby-proxy<br/>播放器路由检查"] -->|"Emby API"| web["web<br/>管理页 · Emby · 任务"]
+        web --> db[("postgres<br/>片库 · 进度 · 设置")]
+        web --> pan["pansou<br/>本地搜索"]
+    end
+    web -->|"片名与年份"| tmdb["TMDB"]
+    web -->|"检索与选源"| ext["外部搜索与模型"]
+    web -->|"转存与核验"| drive["115 网盘"]
+    player -.->|"直链播放"| drive
+```
+
+**搜索阶段**　播放器查询先读已有片库。符合条件的站主搜索会并行查询 TMDB 的综合、电影、剧集接口，按类型和 TMDB ID 去重，再按片名匹配程度排序。带年份时会按年份筛选。分页有时间和数量限制，某个接口超时仍可使用其他接口的结果。
+
+**获取阶段**　播放器请求缺片的视频流时，巡影提交后台任务。资源搜索会合并候选，结合标题、类型和文件信息筛选，再尝试 115 分享转存或磁力离线下载。任务会核对目标目录中的实际文件。默认自动目录在 `Mediary Scout/Movies`、`Mediary Scout/TV` 和 `Mediary Scout/Anime` 下。
+
+**播放阶段**　已有文件直接走播放流程。服务端会在本次播放请求中等待约一分钟，期间每两秒检查一次文件。客户端可能更早超时。等待结束后，后台任务仍可能继续。拿到 115 直链时，服务通过 HTTP 302 把播放器引向网盘，视频由播放器直接读取。
+
+## 数据与隐私
+
+| 数据 | 保存位置或接收方 | 你可以控制什么 |
+| --- | --- | --- |
+| 账号、模型配置、115 授权、任务与播放进度 | 本机 PostgreSQL 卷 `pgdata`。应用缓存和其他运行文件在 `mediary-data` | 保护数据库、`.env` 和备份。不要把运行目录打包给别人 |
+| 视频文件 | 你授权的 115 网盘 | 在[资源管理](http://127.0.0.1:13015/?tab=library&manage=1)区分「移出媒体库」与删除网盘文件。删除前核对文件清单 |
+| 搜索词、片名与候选信息 | 可能发送至 TMDB、公共 PanSou、网页搜索、Internet Archive 及配置的模型服务 | 在设置与 `.env` 中选择服务。关闭 PanSou 并行查询后，公共源仍可能作为备用源 |
+| 播放凭据与直链 | 播放器、巡影和提供视频的网盘服务 | 不要公开访问令牌或含下载地址的日志。重置令牌后，使用旧令牌的客户端需重新填写 |
+
+默认播放端口会监听所有 IPv4 网卡。HTTP 流量没有传输加密，请用防火墙或 `EMBY_BIND` 限制访问范围。管理页默认绑定 `127.0.0.1`。PostgreSQL 和 PanSou 默认不发布宿主机端口。
+
+### 自己验证部署
+
+在 Docker 宿主机上按默认端口执行以下只读检查。正常情况下，管理服务返回包含 `ok` 的健康状态，播放器代理返回 `ok`，最后一次请求返回 `403`。最后一条用于验证播放器端口会拒绝管理路由。
+
+```sh
+curl -fsS http://127.0.0.1:13015/api/health
+curl -fsS http://127.0.0.1:13016/healthz
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13016/settings
+```
+
+如果修改了 `EMBY_BIND`，请把后两条命令的地址换成实际绑定的 IP。管理页正常、手机却连不上时，先核对手机使用的是宿主机地址和播放端口，再检查防火墙。
+
+## 代码导航
+
+项目使用 TypeScript 和 npm workspaces。`apps/web` 负责页面、HTTP 接口与各项服务的连接，`packages/workflow` 负责媒体检索、任务执行、网盘操作和数据存储。想跟踪一次播放请求，可以按下面的顺序读代码。
+
+| 想了解的问题 | 从这里开始 |
+| --- | --- |
+| 播放器请求怎么进入服务 | [代理路由白名单](emby-proxy/server.cjs) → [Next.js 请求分发](apps/web/proxy.ts) → [Emby 路由](apps/web/app/emby/%5B%5B...path%5D%5D/route.ts) |
+| 搜索结果与进度库怎么生成 | [虚拟 Emby](packages/workflow/src/virtual-emby.ts) 中的 `withDiscovery` 和 `progressFolders`，以及 [TMDB 搜索](packages/workflow/src/tmdb-provider.ts) 中的 `searchCatalog` |
+| 谁执行后台任务 | [服务启动](apps/web/instrumentation.ts) → [后台任务轮询](apps/web/lib/background-worker.ts) → [工作流执行器](packages/workflow/src/worker.ts) |
+| 如何增加搜索源或修改筛选 | [服务组装](apps/web/lib/workflow-runtime.ts)、[PanSou 选择与回退](apps/web/lib/pansou-chain.ts)、[115 补搜与去重](apps/web/lib/auto-save115.ts) |
+| 如何转存并核对文件 | [115 执行器](packages/workflow/src/storage-115-executor.ts)、[手动上传识别](apps/web/lib/manual-library.ts)、[资源管理](apps/web/lib/library-management.ts) |
+| 如何保存状态和防止重复初始化 | [存储接口](packages/workflow/src/repository.ts)、[PostgreSQL 实现](packages/workflow/src/postgres.ts)、[首次安装判断](apps/web/lib/setup-state.ts)、[写入接口](apps/web/app/api/setup/route.ts) |
+
+从完整 Git 仓库运行检查需要 Node.js 22.13 或更高版本。请在独立开发环境运行，数据库集成测试只连接专用测试库。分享用的源码压缩包不包含完整测试集。
+
+```sh
+npm ci --workspace apps/web --workspace packages/workflow --include-workspace-root
+npm run build:workflow
+npx --no-install tsc --project apps/web/tsconfig.json --noEmit
+npm test -- --maxWorkers=3
+```
 
 ## 部署到 NAS
 
@@ -47,35 +173,16 @@ EMBY_PORT=13016
 | EMBY_HOST / EMBY_PORT | 向导显示的地址和实际发布的端口。HOST 只填 IP 或主机名 |
 | DOCKER_MIRROR / NPM_REGISTRY | 可选的可信 Docker Hub 镜像前缀和 npm 源 |
 | PANSOU_IMAGE | 默认 `ghcr.io/fish2018/pansou-web:latest`，与 Docker Hub 的加速设置独立 |
-| SCOUT_IMAGE / PROXY_IMAGE | 两张应用镜像的完整名称。确认两张镜像均已发布、可拉取后再配合 `KK_IMAGE_POLICY=always` 使用 |
-| EMBY_EXPANDED_SEARCH / EMBY_DETAIL115 | 分享版默认关闭扩展片目和附加详情源。仅在需要时自行启用 |
+| SCOUT_IMAGE / PROXY_IMAGE | 两张应用镜像的完整名称。固定版本时与 `KK_IMAGE_POLICY=never` 一起保存，升级前先拉取新镜像 |
+| EMBY_EXPANDED_SEARCH | 默认 `0`。设为 `1` 后，站主的电影和剧集搜索可包含 TMDB 成人分类 |
+| EMBY_PARALLEL_PANSOU | 默认 `1`。本地 115 检索时并行查询公共 PanSou。设为 `0` 后改为按需回退 |
+| EMBY_AUTO115 / EMBY_DETAIL115 | 默认分别为 `1` 和 `0`。前者控制网页补搜，后者控制附加详情源 |
+| EMBY_ARCHIVE_SEARCH | 默认 `1`。允许磁力候选时可检索 Internet Archive，设为 `0` 关闭 |
 | POSTGRES_PASSWORD | 初次创建数据库时指定。已有卷的密码不会因修改此变量自动更新 |
-
-## 从 GitHub 镜像安装
-
-巡影和播放代理的公开镜像支持 Linux 的 amd64 和 arm64。请等待 [发布流程](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml) 全部成功。在已克隆的仓库根目录执行以下命令，两个镜像会使用同一个完整提交号。升级前先备份数据，在干净的 main 分支执行 `git pull --ff-only`，再执行同一组命令。
-
-```sh
-rev=$(git rev-parse HEAD)
-export SCOUT_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout:sha-$rev
-export PROXY_IMAGE=ghcr.io/kirin233x/kk-vidhub-scout-proxy:sha-$rev
-export KK_IMAGE_POLICY=never
-docker compose pull --policy always web emby-proxy postgres pansou
-docker compose up -d --no-build --pull never --wait
-```
-
-发布流程会核对两张镜像的摘要和两个架构的版本号，再更新两个 `latest` 标签。两个标签会依次更新。需要精确锁定版本时，可将发布摘要中的两个 `镜像名@sha256:…` 分别作为 `SCOUT_IMAGE` 和 `PROXY_IMAGE`。长期使用镜像安装时，请将两个镜像名及 `KK_IMAGE_POLICY=never` 保存在本机 `.env` 中。升级时同时修改两个标签，保留原项目名和数据卷。登录凭据、数据库和本地媒体配置只保存在使用者自己的服务器上。
-
-## 日常使用
-
-- **找片**　在 VidHub 搜片名。打开未入库条目并尝试播放会发起获取。返回服务器首页刷新「获取进度 · 电影」或「获取进度 · 剧集」。[巡影活动页](http://127.0.0.1:13015/activity) 可查看检索与失败信息。元数据命中不保证片源可用，离线任务耗时取决于 115 和资源状态。
-- **已入库**　刷新「已入库 · 电影」或「已入库 · 剧集」。默认自动目录为 `Mediary Scout/Movies`、`Mediary Scout/TV` 和 `Mediary Scout/Anime`。
-- **自己上传**　放入同一个 115 账号的 `影视库/电影` 或 `影视库/电视剧`，建议用「片名 (年份)」和季集号命名。在巡影媒体库中管理资源并触发扫描，或等待后台扫描。也可以在媒体库打开 [手动转存页](http://127.0.0.1:13015/save115)。
-- **排查**　管理页能打开但播放器连不上时，核对协议、端口、局域网地址和防火墙。授权失效时在 [设置](http://127.0.0.1:13015/settings) 重新绑定原 115 账号。搜索请求可能发往 TMDB、公共 PanSou、网页搜索、Archive.org 及配置的模型和其他检索源。请只使用有权访问的资源。
 
 ## 数据、更新与分享
 
-只启动 `web`、`emby-proxy`、`postgres` 和 `pansou` 四个服务。数据库与 PanSou 默认不发布到宿主机。Docker 启动后容器按 `unless-stopped` 恢复运行，桌面平台请开启 Docker 自身的登录启动。主动停止或移除的容器需重新启动。
+数据库与 PanSou 默认不发布到宿主机。Docker 启动后容器按 `unless-stopped` 恢复运行，桌面平台请开启 Docker 自身的登录启动。主动停止或移除的容器需重新启动。
 
 ```sh
 docker compose logs --tail=100 web emby-proxy
@@ -83,7 +190,9 @@ docker compose stop
 docker compose start
 ```
 
-数据库和应用数据位于 `pgdata`、`mediary-data` 命名卷，包含个人凭据。升级前备份两个卷和本地配置，保留原目录名与 Compose 项目名。源码升级时以新包替换旧源码，保留自己的 `.env`，再执行 `docker compose up -d --build --wait`。镜像包升级按新包内的离线说明操作。避免使用 `docker compose down -v`，它会删除数据卷。
+[发布流程](https://github.com/kirin233x/kk-vidhub-scout/blob/main/.github/workflows/docker.yml)先运行测试，再构建 Web 和代理镜像。[发布脚本](https://github.com/kirin233x/kk-vidhub-scout/blob/main/scripts/promote-release.sh)核对两种架构的版本号和镜像摘要，再依次更新 `latest`。标准 Compose 部署不会自行切换版本。使用 GitHub 镜像时，备份后运行 `git pull --ff-only`，按[镜像安装](#从-github-镜像安装)步骤更新两张镜像和 `.env` 中的版本。
+
+升级前备份 `pgdata`、`mediary-data` 和本地配置，保留原目录名与 Compose 项目名。源码升级时以新包替换旧源码，保留自己的 `.env`，再执行 `docker compose up -d --build --wait`。镜像包升级按新包内的离线说明操作。避免使用 `docker compose down -v`，它会删除数据卷。
 
 ### 从旧的 root 镜像迁移
 
@@ -95,6 +204,6 @@ docker compose exec --user root web chown -Rh --from=0:0 node:node /app/data
 
 ### 分发
 
-从开发仓库生成源码分享包可运行 `python3 scripts/package-docker.py`。只分发新生成的压缩包。不要发送运行目录、`.env`、数据库、备份、日志、播放令牌或个人 Cookie。镜像包也无需包含任何已配置的账号数据。
+从完整开发仓库运行 `python3 scripts/package-docker.py`，会按[文件白名单](https://github.com/kirin233x/kk-vidhub-scout/blob/main/scripts/package-docker.py)生成 `outputs/KK-VidHub-Scout-Docker.zip`。只分发新生成的压缩包。不要发送运行目录、`.env`、数据库、备份、日志、播放令牌或个人 Cookie。镜像包也无需包含任何已配置的账号数据。
 
 基于 [Mediary Scout](https://github.com/fancydirty/mediary-scout)，搭配独立的 [PanSou](https://github.com/fish2018/pansou) 服务。各依赖及镜像保留原有许可。
