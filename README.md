@@ -1,10 +1,31 @@
 # KK VidHub Scout
 
+> 自托管的家庭影音服务：在 NAS 或电脑上提供 Emby 兼容接口，VidHub 直接连上就能浏览片库；片库里还没有的影片，在播放器里就能发起获取，并在首页跟踪进度。
+
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED) ![linux/amd64 | arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-555) ![TypeScript](https://img.shields.io/badge/TypeScript-npm%20workspaces-3178C6) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-state-336791) ![License 0BSD](https://img.shields.io/badge/license-0BSD-lightgrey)
+
 **在 VidHub 里搜片。片库里还没有？点播放开始找资源，回到服务器首页即可查看进度。**
 
 KK VidHub Scout 是 [巡影 Mediary Scout](https://github.com/fancydirty/mediary-scout) 面向 **VidHub + 115 网盘** 的自托管分支。它运行在你的电脑或 NAS 上，向播放器提供 Emby 兼容接口。无需另装 Emby Server、挂载网盘或生成 STRM 文件。
 
+> **致谢**：本项目基于 [fancydirty/mediary-scout](https://github.com/fancydirty/mediary-scout)（0BSD 许可证）改造，保留原项目的许可证和版权声明，与原版的具体区别见[与原版的区别](#与原版的区别)。
+
 [English](README.en.md) · [快速开始](#快速开始) · [与原版的区别](#与原版的区别) · [项目架构](#项目架构) · [数据与隐私](#数据与隐私) · [代码导航](#代码导航) · [构建记录](https://github.com/kirin233x/kk-vidhub-scout/actions/workflows/docker.yml)
+
+<!-- 截图占位：放一张 VidHub 里「获取进度」片库和管理页的截图到 docs/ 后取消下面两行注释 -->
+<!-- ![VidHub 中的获取进度](docs/player.png) -->
+<!-- ![管理页](docs/admin.png) -->
+
+## 技术亮点
+
+- **不装 Emby 也能接入播放器**：提供 Emby 兼容接口（继承自原项目的虚拟 Emby），VidHub 等客户端直接把它当作 Emby 服务器使用，不用挂载网盘或生成 STRM 文件。
+- **播放器里的完整闭环**：搜索合并已有片库和 TMDB 结果，按类型和 TMDB ID 去重；播放缺片时提交后台任务，电影和剧集各有一个「获取进度」片库，入库前会核对网盘里的实际文件。
+- **局域网安全分层**：播放器走独立的 `emby-proxy`，只放行允许的 Emby 路由；管理页默认只绑定 `127.0.0.1`；首次向导完成后自动关闭，拒绝重复配置。
+- **发布流程**：GitHub Actions 构建 amd64 和 arm64 双架构镜像，两个镜像都验证通过后才一起发布；也提供单文件 Compose 安装和离线包。
+
+## 使用须知
+
+本项目只用于管理你有权访问的内容。请遵守所在地的法律法规和各服务的使用条款，第三方服务（网盘、模型 API 等）可能产生费用或有配额限制。
 
 ## 从搜到片名到真正能播
 
